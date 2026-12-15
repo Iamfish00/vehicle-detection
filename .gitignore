@@ -36,3 +36,12 @@ test_files/screenshots/
 **/*.log
 .vscode/
 .idea/
+
+# Local runtime state and exports
+Ultralytics/
+.pytest_cache/
+.ruff_cache/
+.env
+**/*.mkv
+**/*.webm
+**/*.wmv

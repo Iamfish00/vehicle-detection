@@ -1,0 +1,49 @@
+{
+  "images": 400,
+  "positive_images": 66,
+  "boxes": {
+    "bicycle": 13,
+    "car": 171,
+    "motorcycle": 20,
+    "bus": 30,
+    "truck": 41
+  },
+  "python": "3.14.5",
+  "torch": "2.12.0+cpu",
+  "opencv": "5.0.0",
+  "ultralytics": "8.4.53",
+  "threads": 4,
+  "confidence": 0.35,
+  "models": [
+    {
+      "weights": "yolov8n.pt",
+      "sha256": "f59b3d833e2ff32e194b5bb8e08d211dc7c5bdf144b90d2c8412c47ccfc83b36",
+      "predict_fps": 6.03,
+      "median_ms": 156.73,
+      "p95_ms": 238.16,
+      "AP50": 0.523063,
+      "AP50_95": 0.369026,
+      "TP": 115,
+      "FP": 35,
+      "FN": 160,
+      "precision": 0.766667,
+      "recall": 0.418182,
+      "F1": 0.541176
+    },
+    {
+      "weights": "yolov8s.pt",
+      "sha256": "1f47a78bf100391c2a140b7ac73a1caae18c32779be7d310658112f7ac9aa78a",
+      "predict_fps": 2.31,
+      "median_ms": 401.7,
+      "p95_ms": 662.94,
+      "AP50": 0.63927,
+      "AP50_95": 0.464529,
+      "TP": 140,
+      "FP": 37,
+      "FN": 135,
+      "precision": 0.79096,
+      "recall": 0.509091,
+      "F1": 0.619469
+    }
+  ]
+}

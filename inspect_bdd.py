@@ -1,10 +1,21 @@
+"""Summarize BDD100K labels without printing image data."""
+
+import argparse
 import json
-import os
-p = r'D:\html\iot\archive (1)\bdd100k_labels_release\bdd100k\labels\bdd100k_labels_images_train.json'
-print('exists', os.path.exists(p))
-with open(p, 'r', encoding='utf-8') as f:
-    data = json.load(f)
-print('len', len(data))
-print('keys', list(data[0].keys()))
-print('name', data[0]['name'])
-print('labels sample', data[0]['labels'][:3])
+from collections import Counter
+from pathlib import Path
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("annotation", type=Path)
+    args = parser.parse_args()
+    data = json.loads(args.annotation.read_text(encoding="utf-8"))
+    counts = Counter(label["category"] for row in data for label in row.get("labels", []))
+    print(f"{len(data)} images")
+    for name, count in counts.most_common():
+        print(name, count)
+
+
+if __name__ == "__main__":
+    main()

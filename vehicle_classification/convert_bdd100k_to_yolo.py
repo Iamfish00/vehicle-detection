@@ -1,113 +1,71 @@
+"""Convert BDD100K detection annotations into YOLO labels for the same split."""
+
+import argparse
 import json
+import math
 from pathlib import Path
+
+import yaml
 from PIL import Image
 
-# Thay đổi đường dẫn nếu bạn giải nén BDD100K ở vị trí khác
-BDD_ROOT = Path(r"D:\html\iot\archive (1)\bdd100k\bdd100k")
-LABELS_META = Path(r"D:\html\iot\archive (1)\bdd100k_labels_release\bdd100k\labels")
-OUTPUT_ROOT = BDD_ROOT / "labels" / "10k"
-
-CATEGORY_MAP = {
-    "bus": 0,
-    "car": 1,
-    "motorcycle": 2,
-    "truck": 3,
-}
-
-SPLITS = [
-    (
-        "train",
-        LABELS_META / "bdd100k_labels_images_train.json",
-        BDD_ROOT / "images" / "10k" / "train",
-    ),
-    (
-        "val",
-        LABELS_META / "bdd100k_labels_images_val.json",
-        BDD_ROOT / "images" / "10k" / "val",
-    ),
-]
-
-NAMES = ["Bus", "Car", "Motorcycle", "Truck"]
+NAMES = ["bus", "car", "motorcycle", "truck"]
+CATEGORY_MAP = {name: i for i, name in enumerate(NAMES)}
 
 
-def convert_split(split_name, json_path, images_root):
-    if not json_path.exists():
-        raise FileNotFoundError(f"Không tìm thấy file annotation: {json_path}")
-    if not images_root.exists():
-        raise FileNotFoundError(f"Không tìm thấy thư mục ảnh: {images_root}")
+def convert_box(label, width, height):
+    category = label.get("category")
+    box = label.get("box2d")
+    if category not in CATEGORY_MAP or not box:
+        return None
+    try:
+        values = [float(box[k]) for k in ("x1", "y1", "x2", "y2")]
+    except (KeyError, TypeError, ValueError):
+        return None
+    if not all(math.isfinite(v) for v in values):
+        return None
+    x1, y1, x2, y2 = values
+    x1, y1 = max(0, x1), max(0, y1)
+    x2, y2 = min(width, x2), min(height, y2)
+    if x2 <= x1 or y2 <= y1:
+        return None
+    coords = ((x1 + x2) / (2 * width), (y1 + y2) / (2 * height),
+              (x2 - x1) / width, (y2 - y1) / height)
+    return f"{CATEGORY_MAP[category]} " + " ".join(f"{v:.6f}" for v in coords)
 
-    output_dir = OUTPUT_ROOT / split_name
-    output_dir.mkdir(parents=True, exist_ok=True)
 
-    with json_path.open("r", encoding="utf-8") as f:
-        data = json.load(f)
-
-    sizes = {}
-    total = 0
-    skipped = 0
-
-    for item in data:
-        img_name = item["name"]
-        img_path = images_root / img_name
-        if not img_path.exists():
-            # Nếu ảnh không ở trong split đúng, tìm trong các thư mục con cùng cấp.
-            parent_dir = images_root.parent
-            if parent_dir.exists():
-                for sibling in parent_dir.iterdir():
-                    candidate = sibling / img_name
-                    if candidate.exists():
-                        img_path = candidate
-                        break
-
-        if not img_path.exists():
-            skipped += 1
+def convert_split(annotation, images, output):
+    items = json.loads(annotation.read_text(encoding="utf-8"))
+    written = 0
+    output.mkdir(exist_ok=True, parents=True)
+    for entry in items:
+        name = Path(entry["name"]).name
+        path = images / name
+        if not path.is_file():
             continue
+        with Image.open(path) as image:
+            lines = [line for label in entry.get("labels", [])
+                     if (line := convert_box(label, *image.size)) is not None]
+        (output / (path.stem + ".txt")).write_text("\n".join(lines), encoding="utf-8")
+        written += 1
+    print(f"{images.name}: {written} label files, {len(items) - written} missing images")
+    if not written:
+        raise ValueError(f"No matching images under {images}")
 
-        if img_path not in sizes:
-            with Image.open(img_path) as img:
-                sizes[img_path] = img.size
 
-        width, height = sizes[img_path]
-        out_path = output_dir / f"{img_path.stem}.txt"
-        lines = []
-
-        for label in item.get("labels", []):
-            category = label.get("category")
-            if category not in CATEGORY_MAP:
-                continue
-
-            box = label.get("box2d")
-            if not box:
-                continue
-
-            x1 = float(box.get("x1", 0.0))
-            y1 = float(box.get("y1", 0.0))
-            x2 = float(box.get("x2", 0.0))
-            y2 = float(box.get("y2", 0.0))
-            if x2 <= x1 or y2 <= y1:
-                continue
-
-            cx = (x1 + x2) / 2.0 / width
-            cy = (y1 + y2) / 2.0 / height
-            bw = (x2 - x1) / width
-            bh = (y2 - y1) / height
-
-            if not (0 <= cx <= 1 and 0 <= cy <= 1 and 0 <= bw <= 1 and 0 <= bh <= 1):
-                continue
-
-            class_id = CATEGORY_MAP[category]
-            lines.append(f"{class_id} {cx:.6f} {cy:.6f} {bw:.6f} {bh:.6f}")
-
-        out_path.write_text("\n".join(lines), encoding="utf-8")
-        total += 1
-
-    print(f"{split_name}: đã tạo {total} label files, bỏ qua {skipped} ảnh không tìm thấy.")
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--root", type=Path, required=True, help="Folder containing images/")
+    parser.add_argument("--annotations", type=Path, required=True)
+    parser.add_argument("--size", choices=["100k", "10k"], default="100k")
+    args = parser.parse_args()
+    config = {"path": args.root.resolve().as_posix(), "names": NAMES}
+    for split in ("train", "val"):
+        annotation = args.annotations / f"bdd100k_labels_images_{split}.json"
+        relative = Path("images") / args.size / split
+        convert_split(annotation, args.root / relative, args.root / "labels" / args.size / split)
+        config[split] = relative.as_posix()
+    (args.root / "bdd100k_data.yaml").write_text(yaml.safe_dump(config), encoding="utf-8")
 
 
 if __name__ == "__main__":
-    print("Chuyển đổi BDD100K sang định dạng YOLO...")
-    for split_name, json_file, images_root in SPLITS:
-        convert_split(split_name, json_file, images_root)
-    print("Hoàn thành. Labels được lưu tại:")
-    print(OUTPUT_ROOT)
-    print("Sau đó dùng dataset/bdd100k_data.yaml để huấn luyện.")
+    main()
